@@ -1,0 +1,11 @@
+{
+  "name": "trainingllm",
+  "private": true,
+  "scripts": {
+    "dev": "node backend/server.js",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14"
+  }
+}
