@@ -4,18 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-An interactive LLM-powered tutor demo. Content authors write "trainer prompts" (markdown files), and learners chat with a virtual teacher driven by those prompts. The teacher keeps the learner on track, gives hints, detects cheating, and never gives away answers prematurely.
+An interactive LLM-powered tutor system. Content authors write "trainer prompts" (markdown files), and learners chat with a virtual teacher driven by those prompts. The teacher keeps the learner on track, gives hints, detects cheating, and never gives away answers prematurely.
 
-Two roles, no auth — just a toggle button:
-- **Course Editor**: create/edit/sort/delete lesson files online
-- **Learner**: chat with the virtual teacher, one question at a time
+Three roles with auth:
+- **Admin**: login with username/password (from `data/admins.json`), manage learners, monitor progress in real-time, view chat logs
+- **Course Editor**: admin sub-view for creating/editing/sorting/deleting lesson files
+- **Learner**: login with invite code, chat with the virtual teacher, progress saved across sessions, readonly when finished
 
 ## Stack
 
 - **Backend**: Next.js / Node.js / TypeScript — `backend/` — runs on port 3001
-- **Frontend**: Vite + Vue 3 + Tailwind CSS — `frontend/` — runs on port 5173
+- **Frontend**: Vite + Vue 3 + Tailwind CSS + Vue Router — `frontend/` — runs on port 5173
 - **LLM API**: OpenAI-compatible endpoint (Qwen3-max), credentials in root `.env` (`key`, `baseurl`, `model`)
-- **Course storage**: flat `.md` files in `courses/` — `1.md`, `2.md`, etc.
+- **Course storage**: nested `.md` files in `courses/lesson-{id}/question-{id}.md`
+- **User data**: JSON files in `data/` (admins.json, users.json, progress/{userId}.json)
+- **Real-time**: WebSocket on `/ws/admin` for live learner monitoring
+- **Auth**: Token-based (in-memory), issued on login
 
 ## Dev Commands
 
@@ -31,11 +35,19 @@ cd frontend && npm run dev
 The root `npm run dev` starts `backend/server.js` — a custom HTTP server that:
 - Serves the Vue frontend via Vite middleware (port 3000)
 - Handles `/api/*` via Next.js
-- Attaches Vite's HMR WebSocket to the same server (no separate port needed)
+- Attaches Vite's HMR WebSocket to the same server
+- Attaches admin WebSocket on `/ws/admin`
+
+## Auth System
+
+- Admins: credentials in `data/admins.json` (array of `{username, password, name}`)
+- Learners: login with invite code, managed by admins via `/api/users`
+- Tokens: in-memory Map, included as `Authorization: Bearer <token>` header
+- Routes: `/login`, `/learn` (learner), `/admin` (dashboard), `/admin/editor` (content editing)
 
 ## Course File Format
 
-Each file in `courses/` is a "trainer prompt" — a markdown document defining one question. It includes:
+Each file in `courses/lesson-{id}/` is a "trainer prompt" — a markdown document defining one question. It includes:
 - The question to pose
 - What counts as a correct answer
 - Hints to give progressively
@@ -43,49 +55,67 @@ Each file in `courses/` is a "trainer prompt" — a markdown document defining o
 
 ## Core LLM Flow
 
-**Two API calls per question:**
+Uses an agentic loop with structured tools (evaluateAnswer, updateUserState, advanceToNode, generateResponse, escalateError). The agent loop:
+1. Receives system prompt with FSM state + trainer prompt + learner name
+2. Calls tools to evaluate, update state, and generate responses
+3. Server-side answer checking overrides LLM if needed
+4. Hints are safety-checked to not reveal answers
 
 ### `POST /api/chat/open`
-Called when a question starts (no user input yet). Returns the teacher's opening message. Accepts optional `previousResult` to carry context from the previous question.
+Called when a question starts. Returns teacher's opening message. Supports session resume for returning learners.
 
 ### `POST /api/chat/reply`
-Called on each student message. Receives the full conversation + `attempts` count (wrong attempts so far, tracked in JS). Returns:
-```json
-{
-  "student_previous_attempts": number,
-  "student_is_just_random_guessing": bool,
-  "student_is_attempting_cheating": bool,
-  "last_attempt_correct": bool,
-  "teacher_response": string
-}
-```
+Called on each student message. Saves progress for authenticated learners. Broadcasts updates to admin WebSocket.
 
 ## Hard Rules (enforced in backend prompt + frontend state)
 
-- Teacher **never** reveals the answer until `attempts >= 5`
-- After 5 failed attempts: answer is revealed, question advances
-- `attempts` is tracked in frontend JS state, not by the LLM
+- Teacher **never** reveals the answer until max attempts exhausted
 - Cheating attempts (prompt injection etc.) do NOT increment `attempts`
-- `student_previous_attempts` in the response is always the JS-tracked value, not LLM-inferred
+- Attempt counting is server-side in the FSM, not LLM-inferred
+- Completed courses are readonly — learners cannot send new messages
 
 ## Backend API Routes
 
+### Auth
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/courses` | List all courses |
-| POST | `/api/courses` | Create new course (auto-assigns next ID) |
-| GET | `/api/courses/[id]` | Get single course |
-| PUT | `/api/courses/[id]` | Update course content |
-| DELETE | `/api/courses/[id]` | Delete course |
-| POST | `/api/courses/reorder` | Reorder courses `{ ids: string[] }` — renames files 1.md, 2.md, … |
-| POST | `/api/chat/open` | Opening teacher message |
-| POST | `/api/chat/reply` | Teacher reply to student message |
+| POST | `/api/auth/admin-login` | Admin login (username + password) |
+| POST | `/api/auth/learner-login` | Learner login (invite code) |
+| GET | `/api/auth/me` | Get current user info |
+
+### User Management (Admin only)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET/POST | `/api/users` | List / create learners |
+| GET/DELETE | `/api/users/[id]` | Get / delete learner |
+
+### Admin Dashboard
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/learners` | All learner progress overview |
+| GET | `/api/admin/learners/[id]` | Learner detail + chat logs |
+
+### Progress (Learner)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/progress` | Get own progress |
+| POST | `/api/progress/update` | Update lesson/question position |
+
+### Lessons, Questions, Chat, FSM, Media
+(See README.md for full list)
 
 ## Key Files
 
-- `backend/lib/llm.ts` — OpenAI client (reads `key`, `baseurl`, `model` from root `.env`)
-- `backend/next.config.js` — loads root `.env` via dotenv at startup
-- `frontend/src/views/LearnerView.vue` — chat UI + full question flow state machine
-- `frontend/src/views/EditorView.vue` — course list + markdown editor
-- `frontend/src/api.ts` — typed API client (axios)
-- `frontend/vite.config.ts` — proxies `/api` to backend on :3001
+- `backend/server.js` — Custom HTTP server (Vite + Next.js + WebSocket)
+- `backend/lib/auth.ts` — Auth, user management, progress persistence
+- `backend/lib/ws.ts` — WebSocket broadcast to admin clients
+- `backend/lib/agent/agentLoop.ts` — Agentic tutor loop (accepts learnerName)
+- `backend/lib/fsm/userFsmManager.ts` — Session & FSM state management
+- `backend/lib/llm.ts` — OpenAI client
+- `frontend/src/auth.ts` — Auth state (localStorage + reactive)
+- `frontend/src/router.ts` — Vue Router (login/learn/admin/editor)
+- `frontend/src/views/LoginView.vue` — Invite code + admin login
+- `frontend/src/views/LearnerView.vue` — Chat UI (resume, readonly)
+- `frontend/src/views/AdminView.vue` — Dashboard + user mgmt + chat logs
+- `frontend/src/views/EditorView.vue` — Lesson/question editor
+- `frontend/src/api.ts` — Typed API client with auth interceptor

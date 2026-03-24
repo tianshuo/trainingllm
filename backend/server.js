@@ -13,6 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') })
 
 // Expose stable paths to API routes regardless of cwd
 process.env.COURSES_DIR = path.resolve(__dirname, '../courses')
+process.env.DATA_DIR = path.resolve(__dirname, '../data')
 
 async function start() {
   // Create HTTP server immediately so Vite can attach its HMR WebSocket to it
@@ -20,6 +21,10 @@ async function start() {
   const httpServer = http.createServer((req, res) => handler(req, res))
   await new Promise((resolve) => httpServer.listen(PORT, resolve))
   console.log(`  ⏳  Initializing on http://localhost:${PORT}`)
+
+  // Set up WebSocket for admin real-time updates
+  const { setupWebSocket } = await import('./lib/wsSetup.js')
+  setupWebSocket(httpServer)
 
   // Vite in middleware mode — HMR WebSocket attaches to the same httpServer
   const vite = await createViteServer({

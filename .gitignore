@@ -70,3 +70,16 @@ temp/
 
 # Vue / Vite
 vite.config.ts.timestamp-*
+
+# Generated FSM files
+*.fsm.json
+
+# Migration backup
+courses/__backup_flat/
+
+# Chat history (session logs)
+chat_history/
+
+# User data (progress, users — but keep admins template)
+data/users.json
+data/progress/

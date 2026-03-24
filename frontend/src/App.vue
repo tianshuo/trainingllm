@@ -1,40 +1,55 @@
 <template>
   <div class="flex flex-col h-full bg-gray-50">
-
-    <header class="shrink-0 bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between">
+    <!-- Header (shown when logged in) -->
+    <header v-if="isLoggedIn" class="shrink-0 bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-sm select-none">T</div>
         <div>
-          <div class="text-sm font-semibold text-gray-900 leading-tight">TrainingLLM</div>
-          <div class="text-xs text-gray-400">Viral Short Videos</div>
+          <div class="text-sm font-semibold text-gray-900 leading-tight">内部培训</div>
+          <div class="text-xs text-gray-400">注意：为了改善培训体验，您的回答过程可能会被记录</div>
         </div>
       </div>
 
-      <button
-        @click="toggleRole"
-        class="flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold border transition-colors"
-        :class="role === 'editor'
-          ? 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100'
-          : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'"
-      >
-        {{ role === 'editor' ? '📝 Editor mode' : '🎓 Learner mode' }}
-        <span class="text-xs opacity-40 border-l pl-2">switch</span>
-      </button>
+      <div class="flex items-center gap-3">
+        <!-- Admin nav links -->
+        <template v-if="isAdmin">
+          <router-link
+            to="/admin"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+            :class="$route.path === '/admin' ? 'bg-violet-100 text-violet-700' : 'text-gray-500 hover:text-gray-700'"
+          >Dashboard</router-link>
+          <router-link
+            to="/admin/editor"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+            :class="$route.path === '/admin/editor' ? 'bg-violet-100 text-violet-700' : 'text-gray-500 hover:text-gray-700'"
+          >Editor</router-link>
+        </template>
+
+        <!-- User info + logout -->
+        <div class="flex items-center gap-2 pl-3 border-l border-gray-200">
+          <span class="text-xs text-gray-500">{{ userName }}</span>
+          <button
+            @click="logout"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium text-red-500 hover:bg-red-50 transition-colors"
+          >Logout</button>
+        </div>
+      </div>
     </header>
 
     <main class="flex-1 min-h-0">
-      <EditorView v-if="role === 'editor'" />
-      <LearnerView v-else />
+      <router-view />
     </main>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import EditorView from './views/EditorView.vue'
-import LearnerView from './views/LearnerView.vue'
+import { useRouter } from 'vue-router'
+import { isLoggedIn, isAdmin, userName, clearAuth } from './auth'
 
-const role = ref<'editor' | 'learner'>('learner')
-const toggleRole = () => { role.value = role.value === 'editor' ? 'learner' : 'editor' }
+const router = useRouter()
+
+function logout() {
+  clearAuth()
+  router.push('/login')
+}
 </script>
